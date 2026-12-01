@@ -82,6 +82,9 @@ let baseMugOptions = {
                         mug.p[el.nodeName] = $(el).text();
                     }
                 });
+                if (mugConfig.afterParse) {
+                    mugConfig.afterParse(mug);
+                }
             }
         }
         return $([]);
@@ -89,10 +92,12 @@ let baseMugOptions = {
     dataChildFilter: (children, mug) => {
         // called during write
         // return a list nodes to add to the forms data node
-        children = mugConfigs[mug.__className].childNodes.map(child => {
+        let childNodes = mugConfigs[mug.__className].childNodes
+            .filter(child => !child.isWritten || child.isWritten(mug));
+        children = childNodes.map(child => {
             let p = {rawDataAttributes: null};
             if (child.writeToData) {
-                p.dataValue = mug.p[child.id];
+                p.dataValue = child.getValue ? child.getValue(mug) : mug.p[child.id];
             }
             return new Tree.Node([], {
                 getNodeID: () => child.id,
@@ -114,14 +119,41 @@ let baseMugOptions = {
         })];
     },
 };
+let INTEGER_REGEX = /^\d+$/;
+
+/**
+ * Hours value for the legacy time_estimate node, read by older app versions:
+ * whole hours, rounded up, or "" if minutes is not a whole number.
+ */
+function minutesToHours(minutes) {
+    if (!INTEGER_REGEX.test(minutes || "")) {
+        return "";
+    }
+    return String(Math.ceil(parseInt(minutes, 10) / 60));
+}
+
 let mugConfigs = {
     ConnectLearnModule: {
         rootName: "module",
         childNodes: [
             {id: "name", writeToData: true},
             {id: "description", writeToData: true},
-            {id: "time_estimate", writeToData: true},
+            {
+                // Hours, only kept on modules created before minutes existed
+                id: "time_estimate",
+                writeToData: true,
+                isWritten: mug => !!mug.p.time_estimate,
+                getValue: mug => minutesToHours(mug.p.time_estimate_minutes),
+            },
+            {id: "time_estimate_minutes", writeToData: true},
         ],
+        afterParse: mug => {
+            let hours = mug.p.time_estimate;
+            if (!mug.p.time_estimate_minutes && INTEGER_REGEX.test(hours || "")) {
+                let minutes = String(parseInt(hours, 10) * 60);
+                mug.p.time_estimate_minutes = minutes;
+            }
+        },
         mugOptions: util.extend(baseMugOptions, {
             typeName: 'Learn Module',
             icon: 'fa fa-graduation-cap',
@@ -129,6 +161,7 @@ let mugConfigs = {
                 mug.p.name = "";
                 mug.p.description = "";
                 mug.p.time_estimate = "";
+                mug.p.time_estimate_minutes = "";
             },
             spec: util.extend(baseSpec, {
                 nodeID: {
@@ -147,15 +180,20 @@ let mugConfigs = {
                     widget: widgets.richTextarea,
                 },
                 time_estimate: {
-                    lstring: gettext("Time Estimate"),
+                    // Legacy hours value, derived from time_estimate_minutes on save
+                    visibility: 'hidden',
+                    presence: 'optional',
+                },
+                time_estimate_minutes: {
+                    lstring: gettext("Time Estimate (minutes)"),
                     visibility: 'visible',
                     presence: 'required',
                     widget: widgets.text,
                     validationFunc: mug => {
-                        let val = mug.p.time_estimate;
-                        return val && val.match(/^\d+$/) ? "pass" : gettext("Must be an integer");
+                        let val = mug.p.time_estimate_minutes;
+                        return INTEGER_REGEX.test(val || "") ? "pass" : gettext("Must be an integer");
                     },
-                    help: gettext('Estimated time to complete the module in hours.'),
+                    help: gettext('Estimated time to complete the module in minutes.'),
                 }
             })
         }),
@@ -165,7 +203,7 @@ let mugConfigs = {
                     "nodeID",
                     "name",
                     "description",
-                    "time_estimate",
+                    "time_estimate_minutes",
                 ],
             }),
             _.clone(logicSection),
