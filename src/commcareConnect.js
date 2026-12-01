@@ -152,6 +152,13 @@ let mugConfigs = {
             if (!mug.p.time_estimate_minutes && INTEGER_REGEX.test(hours || "")) {
                 let minutes = String(parseInt(hours, 10) * 60);
                 mug.p.time_estimate_minutes = minutes;
+                mug.form.connectTimeEstimateConverted = true;
+                if (mug.form.parseWarnings) {
+                    mug.form.parseWarnings.push(util.format(gettext(
+                        'Learn module "{id}": the time estimate is now set in minutes ' +
+                        '({hours} hours converted to {minutes} minutes). ' +
+                        'Save the form to keep this change.'), {id: mug.p.nodeID, hours, minutes}));
+                }
             }
         },
         mugOptions: util.extend(baseMugOptions, {
@@ -442,6 +449,12 @@ let mugConfigs = {
 
 
 $.vellum.plugin("commcareConnect", {}, {
+    loadXML: function () {
+        this.__callOld();
+        if (this.data.core.form.connectTimeEstimateConverted) {
+            this.data.core.saveButton.fire("change");
+        }
+    },
     getAdvancedQuestions: function () {
         return this.__callOld().concat(Object.keys(mugConfigs));
     },
