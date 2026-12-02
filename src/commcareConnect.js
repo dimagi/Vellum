@@ -82,9 +82,6 @@ let baseMugOptions = {
                         mug.p[el.nodeName] = $(el).text();
                     }
                 });
-                if (mugConfig.afterParse) {
-                    mugConfig.afterParse(mug);
-                }
             }
         }
         return $([]);
@@ -120,6 +117,28 @@ let baseMugOptions = {
     },
 };
 let INTEGER_REGEX = /^\d+$/;
+let CONVERTED_MSG_KEY = "connect-time-estimate-converted";
+
+/**
+ * Fill in minutes on a Learn module created before minutes existed, and
+ * tell the author to save. Returns true if the module was converted.
+ */
+function convertHoursToMinutes(mug) {
+    let hours = mug.p.time_estimate;
+    if (mug.p.time_estimate_minutes || !INTEGER_REGEX.test(hours || "")) {
+        return false;
+    }
+    let minutes = String(parseInt(hours, 10) * 60);
+    mug.p.time_estimate_minutes = minutes;
+    mug.addMessage("time_estimate_minutes", {
+        key: CONVERTED_MSG_KEY,
+        level: mug.WARNING,
+        message: util.format(gettext(
+            'The time estimate is now set in minutes ({hours} hours converted to ' +
+            '{minutes} minutes). Save the form to keep this change.'), {hours, minutes}),
+    });
+    return true;
+}
 
 let mugConfigs = {
     ConnectLearnModule: {
@@ -136,20 +155,6 @@ let mugConfigs = {
             },
             {id: "time_estimate_minutes", writeToData: true},
         ],
-        afterParse: mug => {
-            let hours = mug.p.time_estimate;
-            if (!mug.p.time_estimate_minutes && INTEGER_REGEX.test(hours || "")) {
-                let minutes = String(parseInt(hours, 10) * 60);
-                mug.p.time_estimate_minutes = minutes;
-                mug.form.connectTimeEstimateConverted = true;
-                if (mug.form.parseWarnings) {
-                    mug.form.parseWarnings.push(util.format(gettext(
-                        'Learn module "{id}": the time estimate is now set in minutes ' +
-                        '({hours} hours converted to {minutes} minutes). ' +
-                        'Save the form to keep this change.'), {id: mug.p.nodeID, hours, minutes}));
-                }
-            }
-        },
         mugOptions: util.extend(baseMugOptions, {
             typeName: 'Learn Module',
             icon: 'fa fa-graduation-cap',
@@ -438,11 +443,19 @@ let mugConfigs = {
 
 
 $.vellum.plugin("commcareConnect", {}, {
-    loadXML: function () {
+    handleMugParseFinish: function (mug) {
         this.__callOld();
-        if (this.data.core.form.connectTimeEstimateConverted) {
+        if (mug.__className === "ConnectLearnModule" && convertHoursToMinutes(mug)) {
             this.data.core.saveButton.fire("change");
         }
+    },
+    onFormSave: function (data) {
+        this.__callOld();
+        this.data.core.form.walkMugs(mug => {
+            if (mug.__className === "ConnectLearnModule") {
+                mug.dropMessage("time_estimate_minutes", CONVERTED_MSG_KEY);
+            }
+        });
     },
     getAdvancedQuestions: function () {
         return this.__callOld().concat(Object.keys(mugConfigs));

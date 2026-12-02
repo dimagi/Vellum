@@ -58,28 +58,32 @@ describe("The CommCareConnect", function() {
             });
 
             it("should convert hours to minutes and keep both", function () {
-                var form = util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
                 assert.equal(util.getMug("module_1").p.time_estimate_minutes, "120");
                 util.assertXmlEqual(call("createXML"), LEARN_MODULE_XML);
-                assert.equal(form.errors.length, 1);
             });
 
-            it("should warn that the form needs saving", function () {
-                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
-                var warnings = _.pluck(call("getData").core.form.errors, "message");
-                assert.deepEqual(warnings, [
-                    'Learn module "module_1": the time estimate is now set in minutes ' +
-                    '(2 hours converted to 120 minutes). Save the form to keep this change.',
-                ]);
+            it("should warn on the module that the form needs saving", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")),
+                    'time_estimate_minutes:\n  - The time estimate is now set in minutes (2 hours converted to ' +
+                    '120 minutes). Save the form to keep this change.');
             });
 
             it("should enable the save button", function () {
-                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
                 assert.equal(saveButton.state, "save");
+            });
+
+            it("should drop the warning after the form is saved", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                call("onFormSave", {});
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
             });
 
             it("should not warn or enable save once minutes are saved", function () {
                 util.loadXML(LEARN_MODULE_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
                 assert.equal(saveButton.state, "saved");
             });
 
