@@ -97,7 +97,7 @@ let baseMugOptions = {
         children = childNodes.map(child => {
             let p = {rawDataAttributes: null};
             if (child.writeToData) {
-                p.dataValue = child.getValue ? child.getValue(mug) : mug.p[child.id];
+                p.dataValue = mug.p[child.id];
             }
             return new Tree.Node([], {
                 getNodeID: () => child.id,
@@ -121,17 +121,6 @@ let baseMugOptions = {
 };
 let INTEGER_REGEX = /^\d+$/;
 
-/**
- * Hours value for the legacy time_estimate node, read by older app versions:
- * whole hours, rounded up, or "" if minutes is not a whole number.
- */
-function minutesToHours(minutes) {
-    if (!INTEGER_REGEX.test(minutes || "")) {
-        return "";
-    }
-    return String(Math.ceil(parseInt(minutes, 10) / 60));
-}
-
 let mugConfigs = {
     ConnectLearnModule: {
         rootName: "module",
@@ -139,11 +128,11 @@ let mugConfigs = {
             {id: "name", writeToData: true},
             {id: "description", writeToData: true},
             {
-                // Hours, only kept on modules created before minutes existed
+                // Legacy hours, written back unchanged on modules created
+                // before minutes existed. Connect uses minutes when present.
                 id: "time_estimate",
                 writeToData: true,
                 isWritten: mug => !!mug.p.time_estimate,
-                getValue: mug => minutesToHours(mug.p.time_estimate_minutes),
             },
             {id: "time_estimate_minutes", writeToData: true},
         ],
@@ -187,7 +176,7 @@ let mugConfigs = {
                     widget: widgets.richTextarea,
                 },
                 time_estimate: {
-                    // Legacy hours value, derived from time_estimate_minutes on save
+                    // Legacy hours value, kept as loaded
                     visibility: 'hidden',
                     presence: 'optional',
                 },
