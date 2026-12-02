@@ -58,28 +58,32 @@ describe("The CommCareConnect", function() {
             });
 
             it("should convert hours to minutes and keep both", function () {
-                var form = util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
                 assert.equal(util.getMug("module_1").p.time_estimate_minutes, "120");
                 util.assertXmlEqual(call("createXML"), LEARN_MODULE_XML);
-                assert.equal(form.errors.length, 1);
             });
 
-            it("should warn that the form needs saving", function () {
-                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
-                var warnings = _.pluck(call("getData").core.form.errors, "message");
-                assert.deepEqual(warnings, [
-                    'Learn module "module_1": the time estimate is now set in minutes ' +
-                    '(2 hours converted to 120 minutes). Save the form to keep this change.',
-                ]);
+            it("should warn on the module that the form needs saving", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")),
+                    'time_estimate_minutes:\n  - The time estimate is now set in minutes (2 hours converted to ' +
+                    '120 minutes). Save the form to keep this change.');
             });
 
             it("should enable the save button", function () {
-                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML, {ignoreParseWarnings: /Learn module/});
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
                 assert.equal(saveButton.state, "save");
+            });
+
+            it("should drop the warning after the form is saved", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                call("onFormSave", {});
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
             });
 
             it("should not warn or enable save once minutes are saved", function () {
                 util.loadXML(LEARN_MODULE_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
                 assert.equal(saveButton.state, "saved");
             });
 
@@ -90,22 +94,22 @@ describe("The CommCareConnect", function() {
                 assert.equal(util.getMug("module_1").p.time_estimate_minutes, "100");
             });
 
-            _.each([
-                ["0", "0"],
-                ["10", "1"],
-                ["60", "1"],
-                ["61", "2"],
-                ["120", "2"],
-                ["foo", ""],
-            ], function ([minutes, hours]) {
-                it("should write " + minutes + " minutes as " + JSON.stringify(hours) + " hours", function () {
-                    util.loadXML(LEARN_MODULE_XML);
-                    var mug = util.getMug("module_1");
-                    mug.p.time_estimate_minutes = minutes;
-                    var xml = util.parseXML(call("createXML"));
-                    assert.equal(xml.find("module > time_estimate").text(), hours);
-                    assert.equal(xml.find("module > time_estimate_minutes").text(), minutes);
-                });
+            it("should keep hours unchanged when minutes change", function () {
+                util.loadXML(LEARN_MODULE_XML);
+                util.getMug("module_1").p.time_estimate_minutes = "30";
+                var xml = util.parseXML(call("createXML"));
+                assert.equal(xml.find("module > time_estimate").text(), "2");
+                assert.equal(xml.find("module > time_estimate_minutes").text(), "30");
+            });
+
+            it("should keep hours it cannot convert", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML.replace(
+                    "<time_estimate>2</time_estimate>",
+                    "<time_estimate>1.5</time_estimate>"));
+                assert.equal(util.getMug("module_1").p.time_estimate_minutes, "");
+                var xml = util.parseXML(call("createXML"));
+                assert.equal(xml.find("module > time_estimate").text(), "1.5");
+                assert.equal(saveButton.state, "saved");
             });
         });
 

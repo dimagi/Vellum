@@ -82,9 +82,6 @@ let baseMugOptions = {
                         mug.p[el.nodeName] = $(el).text();
                     }
                 });
-                if (mugConfig.afterParse) {
-                    mugConfig.afterParse(mug);
-                }
             }
         }
         return $([]);
@@ -97,7 +94,7 @@ let baseMugOptions = {
         children = childNodes.map(child => {
             let p = {rawDataAttributes: null};
             if (child.writeToData) {
-                p.dataValue = child.getValue ? child.getValue(mug) : mug.p[child.id];
+                p.dataValue = mug.p[child.id];
             }
             return new Tree.Node([], {
                 getNodeID: () => child.id,
@@ -120,16 +117,27 @@ let baseMugOptions = {
     },
 };
 let INTEGER_REGEX = /^\d+$/;
+let CONVERTED_MSG_KEY = "connect-time-estimate-converted";
 
 /**
- * Hours value for the legacy time_estimate node, read by older app versions:
- * whole hours, rounded up, or "" if minutes is not a whole number.
+ * Fill in minutes on a Learn module created before minutes existed, and
+ * tell the author to save. Returns true if the module was converted.
  */
-function minutesToHours(minutes) {
-    if (!INTEGER_REGEX.test(minutes || "")) {
-        return "";
+function convertHoursToMinutes(mug) {
+    let hours = mug.p.time_estimate;
+    if (mug.p.time_estimate_minutes || !INTEGER_REGEX.test(hours || "")) {
+        return false;
     }
-    return String(Math.ceil(parseInt(minutes, 10) / 60));
+    let minutes = String(parseInt(hours, 10) * 60);
+    mug.p.time_estimate_minutes = minutes;
+    mug.addMessage("time_estimate_minutes", {
+        key: CONVERTED_MSG_KEY,
+        level: mug.WARNING,
+        message: util.format(gettext(
+            'The time estimate is now set in minutes ({hours} hours converted to ' +
+            '{minutes} minutes). Save the form to keep this change.'), {hours, minutes}),
+    });
+    return true;
 }
 
 let mugConfigs = {
@@ -139,28 +147,14 @@ let mugConfigs = {
             {id: "name", writeToData: true},
             {id: "description", writeToData: true},
             {
-                // Hours, only kept on modules created before minutes existed
+                // Legacy hours, written back unchanged on modules created
+                // before minutes existed. Connect uses minutes when present.
                 id: "time_estimate",
                 writeToData: true,
                 isWritten: mug => !!mug.p.time_estimate,
-                getValue: mug => minutesToHours(mug.p.time_estimate_minutes),
             },
             {id: "time_estimate_minutes", writeToData: true},
         ],
-        afterParse: mug => {
-            let hours = mug.p.time_estimate;
-            if (!mug.p.time_estimate_minutes && INTEGER_REGEX.test(hours || "")) {
-                let minutes = String(parseInt(hours, 10) * 60);
-                mug.p.time_estimate_minutes = minutes;
-                mug.form.connectTimeEstimateConverted = true;
-                if (mug.form.parseWarnings) {
-                    mug.form.parseWarnings.push(util.format(gettext(
-                        'Learn module "{id}": the time estimate is now set in minutes ' +
-                        '({hours} hours converted to {minutes} minutes). ' +
-                        'Save the form to keep this change.'), {id: mug.p.nodeID, hours, minutes}));
-                }
-            }
-        },
         mugOptions: util.extend(baseMugOptions, {
             typeName: 'Learn Module',
             icon: 'fa fa-graduation-cap',
@@ -187,7 +181,7 @@ let mugConfigs = {
                     widget: widgets.richTextarea,
                 },
                 time_estimate: {
-                    // Legacy hours value, derived from time_estimate_minutes on save
+                    // Legacy hours value, kept as loaded
                     visibility: 'hidden',
                     presence: 'optional',
                 },
@@ -449,11 +443,19 @@ let mugConfigs = {
 
 
 $.vellum.plugin("commcareConnect", {}, {
-    loadXML: function () {
+    handleMugParseFinish: function (mug) {
         this.__callOld();
-        if (this.data.core.form.connectTimeEstimateConverted) {
+        if (mug.__className === "ConnectLearnModule" && convertHoursToMinutes(mug)) {
             this.data.core.saveButton.fire("change");
         }
+    },
+    onFormSave: function (data) {
+        this.__callOld();
+        this.data.core.form.walkMugs(mug => {
+            if (mug.__className === "ConnectLearnModule") {
+                mug.dropMessage("time_estimate_minutes", CONVERTED_MSG_KEY);
+            }
+        });
     },
     getAdvancedQuestions: function () {
         return this.__callOld().concat(Object.keys(mugConfigs));
