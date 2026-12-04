@@ -1,6 +1,9 @@
 import util from "tests/utils";
 import chai from "chai";
+import _ from "underscore";
 import LEARN_MODULE_XML from "static/commcareConnect/learn_module.xml";
+import LEARN_MODULE_HOURS_ONLY_XML from "static/commcareConnect/learn_module_hours_only.xml";
+import LEARN_MODULE_MINUTES_ONLY_XML from "static/commcareConnect/learn_module_minutes_only.xml";
 import ASSESSMENT_XML from "static/commcareConnect/assessment.xml";
 import TASK_XML from "static/commcareConnect/task_module.xml";
 import DELIVER_XML from "static/commcareConnect/deliver.xml";
@@ -25,15 +28,111 @@ describe("The CommCareConnect", function() {
             assert.equal(module.__className, "ConnectLearnModule");
             assert.equal(module.p.name, "module 1");
             assert.equal(module.p.description, "Module 1 is fun\nLearning is fun");
-            assert.equal(module.p.time_estimate, "2");
+            assert.equal(module.p.time_estimate_minutes, "120");
             assert.equal(module.p.relevantAttr, "x = 2");
             util.assertXmlEqual(call("createXML"), LEARN_MODULE_XML);
         });
 
-        it("requires time_estimate to be an integer", function () {
+        it("should load and save a module without hours", function () {
+            util.loadXML(LEARN_MODULE_MINUTES_ONLY_XML);
+            var module = util.getMug("module_1");
+            assert.equal(module.p.time_estimate_minutes, "120");
+            assert.equal(module.p.time_estimate, "");
+            util.assertXmlEqual(call("createXML"), LEARN_MODULE_MINUTES_ONLY_XML);
+        });
+
+        it("should write only minutes for a new module", function () {
+            util.loadXML("");
             var mug = util.addQuestion("ConnectLearnModule", "mug");
-            mug.p.time_estimate = "foo";
-            assert.equal(mug.spec.time_estimate.validationFunc(mug), "Must be an integer");
+            mug.p.time_estimate_minutes = "10";
+            var xml = util.parseXML(call("createXML"));
+            assert.equal(xml.find("module > time_estimate").length, 0);
+            assert.equal(xml.find("module > time_estimate_minutes").text(), "10");
+        });
+
+        describe("created before minutes existed", function () {
+            var saveButton;
+            beforeEach(function () {
+                saveButton = call("getData").core.saveButton;
+                saveButton.setState("saved");
+            });
+
+            it("should convert hours to minutes and keep both", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                assert.equal(util.getMug("module_1").p.time_estimate_minutes, "120");
+                util.assertXmlEqual(call("createXML"), LEARN_MODULE_XML);
+            });
+
+            it("should warn on the module that the form needs saving", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")),
+                    'time_estimate_minutes:\n  - The time estimate is now set in minutes (2 hours converted to ' +
+                    '120 minutes). Save the form to keep this change.');
+            });
+
+            it("should enable the save button", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                assert.equal(saveButton.state, "save");
+            });
+
+            it("should drop the warning after the form is saved", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML);
+                call("onFormSave", {});
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
+            });
+
+            it("should not warn or enable save once minutes are saved", function () {
+                util.loadXML(LEARN_MODULE_XML);
+                assert.equal(util.getMessages(util.getMug("module_1")), "");
+                assert.equal(saveButton.state, "saved");
+            });
+
+            it("should not overwrite existing minutes with hours", function () {
+                util.loadXML(LEARN_MODULE_XML.replace(
+                    "<time_estimate_minutes>120</time_estimate_minutes>",
+                    "<time_estimate_minutes>100</time_estimate_minutes>"));
+                assert.equal(util.getMug("module_1").p.time_estimate_minutes, "100");
+            });
+
+            it("should keep hours unchanged when minutes change", function () {
+                util.loadXML(LEARN_MODULE_XML);
+                util.getMug("module_1").p.time_estimate_minutes = "30";
+                var xml = util.parseXML(call("createXML"));
+                assert.equal(xml.find("module > time_estimate").text(), "2");
+                assert.equal(xml.find("module > time_estimate_minutes").text(), "30");
+            });
+
+            it("should keep hours it cannot convert", function () {
+                util.loadXML(LEARN_MODULE_HOURS_ONLY_XML.replace(
+                    "<time_estimate>2</time_estimate>",
+                    "<time_estimate>1.5</time_estimate>"));
+                assert.equal(util.getMug("module_1").p.time_estimate_minutes, "");
+                var xml = util.parseXML(call("createXML"));
+                assert.equal(xml.find("module > time_estimate").text(), "1.5");
+                assert.equal(saveButton.state, "saved");
+            });
+        });
+
+        it("should hide the hours field", function () {
+            var mug = util.addQuestion("ConnectLearnModule", "mug");
+            assert.equal(mug.spec.time_estimate.visibility, "hidden");
+            assert.equal(mug.spec.time_estimate_minutes.visibility, "visible");
+        });
+
+        _.each(["0", "10", "90"], function (value) {
+            it("should accept " + value + " as time_estimate_minutes", function () {
+                var mug = util.addQuestion("ConnectLearnModule", "mug");
+                mug.p.time_estimate_minutes = value;
+                assert.equal(mug.spec.time_estimate_minutes.validationFunc(mug), "pass");
+            });
+        });
+
+        _.each(["foo", "-5", "1.5", ""], function (value) {
+            it("should reject " + JSON.stringify(value) + " as time_estimate_minutes", function () {
+                var mug = util.addQuestion("ConnectLearnModule", "mug");
+                mug.p.time_estimate_minutes = value;
+                assert.equal(mug.spec.time_estimate_minutes.validationFunc(mug), "Must be an integer");
+            });
         });
     });
 
